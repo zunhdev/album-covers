@@ -122,6 +122,20 @@ pub struct Album {
 }
 
 impl Album {
+    /// The album for one release, with its largest cover, or `None` if it has no cover.
+    #[must_use]
+    pub fn from_release(release: Release) -> Option<Self> {
+        let cover = best_cover(&release.images).cloned()?;
+        Some(Self {
+            category: categorize(&release),
+            badges: Badge::for_formats(release.formats),
+            title: release.title,
+            release_date: release.release_date,
+            url: release.url,
+            cover,
+        })
+    }
+
     /// The year of release (the first four characters of the date).
     #[must_use]
     pub fn year(&self) -> &str {
@@ -139,24 +153,15 @@ pub fn select(releases: Vec<Release>, include: Include) -> Vec<Album> {
         if !release.by_artist || !include.contains(release.release_type) {
             continue;
         }
-        let Some(cover) = best_cover(&release.images).cloned() else {
+        let formats = release.formats;
+        let Some(album) = Album::from_release(release) else {
             continue;
         };
-        let category = categorize(&release);
         let key = (
-            normalize_title(&release.title),
-            release.release_date.clone(),
-            category,
+            normalize_title(&album.title),
+            album.release_date.clone(),
+            album.category,
         );
-        let formats = release.formats;
-        let album = Album {
-            title: release.title,
-            release_date: release.release_date,
-            category,
-            badges: Badge::for_formats(formats),
-            url: release.url,
-            cover,
-        };
         match seen.entry(key) {
             Entry::Vacant(entry) => {
                 entry.insert(albums.len());
@@ -402,6 +407,31 @@ mod tests {
             "a"
         );
         assert_eq!(best_cover(&[]), None);
+    }
+
+    #[test]
+    fn from_release_takes_the_largest_cover_and_classifies() {
+        let mut live = release("Live in Tokyo", "2019-11-22", ReleaseType::Album);
+        live.formats = Formats {
+            lossless: true,
+            hires: false,
+            atmos: true,
+        };
+        assert_eq!(
+            Album::from_release(live),
+            Some(Album {
+                title: "Live in Tokyo".to_owned(),
+                release_date: "2019-11-22".to_owned(),
+                category: Category::LiveAlbum,
+                badges: vec![Badge::Lossless, Badge::Atmos],
+                url: "https://example.com/Live in Tokyo".to_owned(),
+                cover: image("Live in Tokyo.jpg", Some(640)),
+            })
+        );
+
+        let mut coverless = release("Blank", "2020", ReleaseType::Album);
+        coverless.images.clear();
+        assert_eq!(Album::from_release(coverless), None);
     }
 
     #[test]

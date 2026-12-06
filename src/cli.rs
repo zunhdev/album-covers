@@ -3,29 +3,31 @@
 use clap::{ColorChoice, Parser, ValueEnum};
 
 use crate::catalog::Include;
-use crate::link::ArtistLink;
+use crate::link::Link;
 
 const AFTER_HELP: &str = "\
 Examples:
   covers https://tidal.com/artist/3974492
   covers --include eps,singles https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb
   covers --json https://tidal.com/artist/3974492 | jq -r '.albums[].cover.url'
+  covers https://tidal.com/album/6674220/u    (prints just the album's cover link)
 
 Credentials:
   TIDAL needs TIDAL_CLIENT_ID and TIDAL_CLIENT_SECRET; Spotify needs
   SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET. Each is read from the
   environment, ./.env, or ~/.config/album-covers/credentials.env.";
 
-/// List an artist's albums with links to the albums and their cover art.
+/// List an artist's albums with links to the albums and their cover art,
+/// or print the cover link of one TIDAL album.
 #[derive(Debug, Parser)]
 // `bin_name` keeps the help saying "covers" on Windows too, instead of "covers.exe".
 #[command(name = "covers", bin_name = "covers", version, after_help = AFTER_HELP)]
 pub struct Cli {
-    /// Link to an artist on Spotify or TIDAL (see the examples below)
-    #[arg(value_name = "ARTIST_LINK")]
-    pub link: ArtistLink,
+    /// Link to an artist on Spotify or TIDAL, or to an album on TIDAL (see the examples below)
+    #[arg(value_name = "LINK")]
+    pub link: Link,
 
-    /// Also list other release types (comma-separated)
+    /// Also list other release types (comma-separated; for artist links)
     #[arg(short, long, value_name = "TYPES", value_delimiter = ',')]
     pub include: Vec<Extra>,
 
@@ -41,7 +43,7 @@ pub struct Cli {
     #[arg(long, conflicts_with = "format")]
     pub json: bool,
 
-    /// Print only the albums, without progress or summary on stderr
+    /// Print only the albums or the cover, without progress or summary on stderr
     #[arg(short, long)]
     pub quiet: bool,
 
@@ -140,12 +142,28 @@ mod tests {
     #[test]
     fn a_bare_link_uses_the_defaults() {
         let cli = parse(&["https://tidal.com/artist/1"]).unwrap();
-        assert_eq!(cli.link.service, Service::Tidal);
-        assert_eq!(cli.link.id, "1");
+        assert_eq!(
+            cli.link,
+            Link::Artist {
+                service: Service::Tidal,
+                id: "1".to_owned()
+            }
+        );
         assert_eq!(cli.include(), Include::ALBUMS);
         assert_eq!(cli.country, "US");
         assert_eq!(cli.output_format(), Format::Text);
         assert!(!cli.quiet);
+    }
+
+    #[test]
+    fn takes_a_tidal_album_link() {
+        let cli = parse(&["https://tidal.com/album/300489840/u"]).unwrap();
+        assert_eq!(
+            cli.link,
+            Link::TidalAlbum {
+                id: "300489840".to_owned()
+            }
+        );
     }
 
     #[test]
@@ -230,12 +248,16 @@ mod tests {
 
     #[test]
     fn link_errors_explain_what_is_wrong() {
-        let message = parse(&["https://open.spotify.com/album/abc"])
-            .unwrap_err()
-            .to_string();
+        let message = |link: &str| parse(&[link]).unwrap_err().to_string();
+        let other_page = message("https://tidal.com/playlist/abc");
         assert!(
-            message.contains("this link does not point to an artist page"),
-            "{message}"
+            other_page.contains("this link does not point to an artist or an album"),
+            "{other_page}"
+        );
+        let spotify_album = message("https://open.spotify.com/album/abc");
+        assert!(
+            spotify_album.contains("album links work for TIDAL only"),
+            "{spotify_album}"
         );
     }
 }

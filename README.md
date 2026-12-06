@@ -5,6 +5,7 @@
 **Every album by an artist, with links to the album and its full-size cover art.**
 
 Paste a TIDAL or Spotify artist link and get a clean, chronological discography in your terminal.
+Paste a TIDAL album link and get just its cover.
 
 [![Latest release](https://img.shields.io/github/v/release/zunhdev/album-covers?sort=semver)](https://github.com/zunhdev/album-covers/releases/latest)
 [![CI](https://github.com/zunhdev/album-covers/actions/workflows/ci.yml/badge.svg)](https://github.com/zunhdev/album-covers/actions/workflows/ci.yml)
@@ -33,6 +34,8 @@ Paste a TIDAL or Spotify artist link and get a clean, chronological discography 
   TIDAL lists an album more than once, the link goes to the best-sounding copy.
 - **A list worth reading.** Studio and live albums are listed separately, duplicate editions are
   dropped, and albums the artist only guests on are left out.
+- **One album's cover, too.** Paste a TIDAL album link and `covers` prints only the link to its
+  full-size cover.
 - **EPs, singles and compilations** on request.
 - **Made for scripts too.** `--json` prints one clean document; pipe it into `jq`, `curl`, or
   anything else.
@@ -172,12 +175,13 @@ For Spotify, add `SPOTIFY_CLIENT_ID=…` and `SPOTIFY_CLIENT_SECRET=…` lines t
 ## Usage
 
 ```sh
-covers [OPTIONS] <ARTIST_LINK>
+covers [OPTIONS] <LINK>
 ```
 
 | To…                             | Run                                                              |
 | ------------------------------- | ---------------------------------------------------------------- |
 | list the albums                 | `covers https://tidal.com/artist/3974492`                        |
+| get one album's cover (TIDAL)   | `covers https://tidal.com/album/6674220/u`                       |
 | also list EPs and singles       | `covers --include eps,singles https://tidal.com/artist/3974492`  |
 | list everything                 | `covers --include all https://tidal.com/artist/3974492`          |
 | use another country's catalog   | `covers --country DE https://tidal.com/artist/3974492`           |
@@ -188,15 +192,15 @@ covers [OPTIONS] <ARTIST_LINK>
 
 | Option                  | What it does                                                                     |
 | ----------------------- | -------------------------------------------------------------------------------- |
-| `-i, --include <TYPES>` | Also list `eps`, `singles`, `compilations` (Spotify only), or `all`. Separate several with commas. |
+| `-i, --include <TYPES>` | Also list `eps`, `singles`, `compilations` (Spotify only), or `all`. Separate several with commas. Artist links only. |
 | `-c, --country <CODE>`  | Use another country's catalog, as a two-letter code like `DE` or `GB`. Default: `US`. |
 | `--json`                | Print JSON instead of text (same as `--format json`).                            |
-| `-q, --quiet`           | Print only the albums: no progress or summary.                                   |
+| `-q, --quiet`           | Print only the albums or the cover: no progress or summary.                      |
 | `--color <WHEN>`        | `auto` (default), `always` or `never`. `NO_COLOR` is honored too.                |
 | `-h, --help`            | Show help.                                                                       |
 | `-V, --version`         | Show the version.                                                                |
 
-### Artist links
+### Links
 
 Any of these work. Anything after `?`, like Spotify's `?si=…`, is ignored.
 
@@ -207,6 +211,13 @@ https://tidal.com/browse/artist/3974492     spotify:artist:4Z8W4fKeB5YxbusRsdQVP
 https://listen.tidal.com/artist/3974492
 ```
 
+An album link prints that album's cover link and nothing else. This works for TIDAL albums:
+
+```text
+https://tidal.com/album/6674220/u           https://tidal.com/browse/album/6674220
+https://tidal.com/album/6674220             https://listen.tidal.com/album/6674220
+```
+
 ### Recipes
 
 **Download every cover** as `YEAR - Title.jpg`, with [jq](https://jqlang.org) and curl:
@@ -215,6 +226,12 @@ https://listen.tidal.com/artist/3974492
 covers --json https://tidal.com/artist/3974492 |
   jq -r '.albums[] | [.cover.url, "\(.release_date[:4]) - \(.title | gsub("/"; "-")).jpg"] | @tsv' |
   while IFS=$'\t' read -r url file; do curl -sSfL "$url" -o "$file"; done
+```
+
+**Download one album's cover** (TIDAL):
+
+```sh
+curl -sSfL "$(covers https://tidal.com/album/6674220/u)" -o cover.jpg
 ```
 
 **Just the cover links:**
@@ -238,7 +255,7 @@ covers --json https://tidal.com/artist/3974492 | jq -r '.albums[] | select(.cate
 ## Output
 
 In text mode, a one-line summary goes to stderr and the albums to stdout, so
-`covers … > albums.txt` saves just the list. Albums are grouped (studio albums, live albums, EPs,
+`covers … > albums.txt` saves just the list. For an album link, the only output is the cover link. Albums are grouped (studio albums, live albums, EPs,
 singles, compilations) and sorted by release date.
 
 On TIDAL, badges after the title show the album's audio: `[Lossless]` (CD quality, 16-bit/44.1 kHz),
@@ -271,6 +288,23 @@ cover's `width` and `height` are `null` when the service doesn't report them.
       "cover": { "url": "https://resources.tidal.com/images/6100e529/5945/4123/9d00/29d02cd58a29/1280x1280.jpg", "width": 1280, "height": 1280 }
     }
   ]
+}
+```
+
+For an album link, `album` holds one album in the same form, instead of `artist` and `albums`:
+
+```json
+{
+  "provider": "tidal",
+  "country": "US",
+  "album": {
+    "title": "Revelator",
+    "release_date": "2011-06-07",
+    "category": "studio_album",
+    "badges": ["hires"],
+    "url": "https://tidal.com/album/6674220/u",
+    "cover": { "url": "https://resources.tidal.com/images/6100e529/5945/4123/9d00/29d02cd58a29/1280x1280.jpg", "width": 1280, "height": 1280 }
+  }
 }
 ```
 

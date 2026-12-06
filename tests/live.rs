@@ -34,6 +34,19 @@ fn tidal() {
 }
 
 #[test]
+#[ignore = "calls the real TIDAL API"]
+fn tidal_album() {
+    // Handel: L'Allegro, il Penseroso ed il Moderato (harmonia mundi)
+    let output = covers("https://tidal.com/album/300489840/u");
+    assert!(
+        output.starts_with("https://resources.tidal.com/images/")
+            && output.ends_with("/1280x1280.jpg\n")
+            && output.lines().count() == 1,
+        "{output}"
+    );
+}
+
+#[test]
 #[ignore = "calls the real Spotify API (the app owner needs Spotify Premium)"]
 fn spotify() {
     // Radiohead

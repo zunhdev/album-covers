@@ -1,5 +1,6 @@
 //! `covers` lists an artist's albums with links to the albums and their
-//! cover art, from a Spotify or TIDAL artist link.
+//! cover art, from a Spotify or TIDAL artist link. Given a TIDAL album link,
+//! it prints just that album's cover link.
 //!
 //! The binary is a thin shell around [`run`]:
 //!

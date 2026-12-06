@@ -2,7 +2,8 @@
 //!
 //! Text output is split across the standard streams so that piping stays useful:
 //! a one-line summary goes to stderr ([`write_summary`]) and the albums to
-//! stdout ([`write_text`]). JSON output ([`write_json`]) is a single document on stdout.
+//! stdout ([`write_text`]). For an album link, the cover link is all there is
+//! ([`write_cover`]). JSON output ([`write_json`]) is a single document on stdout.
 //!
 //! Styles are always written; the caller's stream decides whether to keep them
 //! (see [`anstream`]), so colors disappear when piping or with `NO_COLOR`.
@@ -32,6 +33,15 @@ pub struct Report {
     pub include: Include,
     /// Selected albums, sorted chronologically.
     pub albums: Vec<Album>,
+}
+
+/// The result of an album link.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AlbumReport {
+    #[serde(rename = "provider")]
+    pub service: Service,
+    pub country: String,
+    pub album: Album,
 }
 
 impl Report {
@@ -115,8 +125,13 @@ pub fn write_summary(w: &mut dyn Write, report: &Report) -> io::Result<()> {
     writeln!(w, ": {}", counts.join(", "))
 }
 
-/// Writes the report as one pretty-printed JSON document.
-pub fn write_json(w: &mut dyn Write, report: &Report) -> io::Result<()> {
+/// Writes just the album's cover link, so `$(covers …)` is the link.
+pub fn write_cover(w: &mut dyn Write, report: &AlbumReport) -> io::Result<()> {
+    writeln!(w, "{}", report.album.cover.url)
+}
+
+/// Writes a report as one pretty-printed JSON document.
+pub fn write_json(w: &mut dyn Write, report: &impl Serialize) -> io::Result<()> {
     serde_json::to_writer_pretty(&mut *w, report)?;
     writeln!(w)
 }
@@ -175,7 +190,7 @@ mod tests {
         report
     }
 
-    fn render(write: fn(&mut dyn Write, &Report) -> io::Result<()>, report: &Report) -> String {
+    fn render<R>(write: fn(&mut dyn Write, &R) -> io::Result<()>, report: &R) -> String {
         let mut out = Vec::new();
         write(&mut out, report).unwrap();
         String::from_utf8(out).unwrap()
@@ -287,6 +302,49 @@ mod tests {
                       }
                     }
                   ]
+                }
+            "#}
+        );
+    }
+
+    fn album_report() -> AlbumReport {
+        AlbumReport {
+            service: Service::Tidal,
+            country: "US".to_owned(),
+            album: report().albums.swap_remove(0),
+        }
+    }
+
+    #[test]
+    fn an_album_prints_only_its_cover_link() {
+        assert_eq!(
+            render(write_cover, &album_report()),
+            "https://img.example/10.jpg\n"
+        );
+    }
+
+    #[test]
+    fn album_json_is_a_stable_document() {
+        assert_eq!(
+            render(write_json, &album_report()),
+            indoc! {r#"
+                {
+                  "provider": "tidal",
+                  "country": "US",
+                  "album": {
+                    "title": "First Light",
+                    "release_date": "2015",
+                    "category": "studio_album",
+                    "badges": [
+                      "hires"
+                    ],
+                    "url": "https://tidal.com/album/10/u",
+                    "cover": {
+                      "url": "https://img.example/10.jpg",
+                      "width": 1280,
+                      "height": 1280
+                    }
+                  }
                 }
             "#}
         );
