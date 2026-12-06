@@ -1,10 +1,19 @@
 //! TIDAL API v2 (JSON:API).
 //!
+//! An artist link:
+//!
 //! ```text
 //! POST https://auth.tidal.com/v1/oauth2/token
 //! GET  /v2/artists/{id}?countryCode=…&include=albums.coverArt
 //! GET  /v2/artists/{id}/relationships/albums?countryCode=…&include=albums.coverArt&page[cursor]=…
 //!      (repeated while there is a `next` link)
+//! ```
+//!
+//! An album link:
+//!
+//! ```text
+//! POST https://auth.tidal.com/v1/oauth2/token
+//! GET  /v2/albums/{id}?countryCode=…&include=coverArt
 //! ```
 //!
 //! * Responses are JSON:API documents: related resources arrive in a shared
@@ -18,7 +27,9 @@
 //! * TIDAL allows a burst of about 10 requests, then answers HTTP 429 with
 //!   `Retry-After` (4 s when observed). Keeping the request count low is the
 //!   best defense; the HTTP client waits and retries.
-//! * TIDAL has no "compilation" album type. Covers go up to 1280×1280 px.
+//! * TIDAL has no "compilation" album type. Covers go up to 1280×1280 px; an
+//!   artwork lists its files from the largest (1280×1280) down to 80×80.
+//! * An unknown album ID, or one not in the country's catalog, is a 404.
 //! * An album's `mediaTags` name its audio formats: `LOSSLESS` (16-bit/44.1 kHz),
 //!   `HIRES_LOSSLESS` (24-bit, up to 192 kHz) and `DOLBY_ATMOS`. TIDAL often lists
 //!   the same album several times, once per format, under different IDs. The exact
@@ -58,12 +69,8 @@ pub fn fetch_catalog(
     credentials: &Credentials,
     query: Query<'_>,
 ) -> Result<Catalog> {
-    let token = fetch_access_token(client, &endpoints.token_url, credentials)?;
-    let authorization = format!("Bearer {token}");
-    let headers = [
-        ("Authorization", authorization.as_str()),
-        ("Accept", "application/vnd.api+json"),
-    ];
+    let authorization = authorization(client, endpoints, credentials)?;
+    let headers = headers(&authorization);
 
     // The artist document carries the first page of albums.
     let url = format!(
@@ -103,66 +110,137 @@ pub fn fetch_catalog(
     })
 }
 
+/// Fetches one album and its cover art.
+pub fn fetch_album(
+    client: &Client<'_>,
+    endpoints: &Endpoints,
+    credentials: &Credentials,
+    album_id: &str,
+    country: &str,
+) -> Result<Release> {
+    let authorization = authorization(client, endpoints, credentials)?;
+    let url = format!(
+        "{}/albums/{album_id}?countryCode={country}&include=coverArt",
+        endpoints.api_base
+    );
+    let album: AlbumDocument = client
+        .get_json(&url, &headers(&authorization), "fetching the album")
+        .map_err(|err| match err {
+            Error::Status { status: 404, .. } => Error::AlbumNotFound {
+                service: Service::Tidal,
+                id: album_id.to_owned(),
+                country: country.to_owned(),
+            },
+            other => other,
+        })?;
+    let AlbumResource {
+        id,
+        attributes,
+        relationships,
+    } = &album.data;
+    Ok(release(
+        id,
+        attributes,
+        relationships,
+        &artworks(&album.included),
+    ))
+}
+
+/// The `Authorization` header value for API requests.
+fn authorization(
+    client: &Client<'_>,
+    endpoints: &Endpoints,
+    credentials: &Credentials,
+) -> Result<String> {
+    let token = fetch_access_token(client, &endpoints.token_url, credentials)?;
+    Ok(format!("Bearer {token}"))
+}
+
+fn headers(authorization: &str) -> [(&'static str, &str); 2] {
+    [
+        ("Authorization", authorization),
+        ("Accept", "application/vnd.api+json"),
+    ]
+}
+
 /// The releases `identifiers` refer to, looked up in `included`, of the requested types.
 fn collect(identifiers: &[Identifier], included: &[Included], query: Query<'_>) -> Vec<Release> {
-    let mut albums = HashMap::new();
-    let mut artworks = HashMap::new();
-    for resource in included {
-        match resource {
+    let albums: HashMap<&str, (&AlbumAttributes, &AlbumRelationships)> = included
+        .iter()
+        .filter_map(|resource| match resource {
             Included::Albums {
                 id,
                 attributes,
                 relationships,
-            } => {
-                albums.insert(id.as_str(), (attributes, relationships));
-            }
-            Included::Artworks { id, attributes } => {
-                artworks.insert(id.as_str(), attributes);
-            }
-            Included::Other => {}
-        }
-    }
+            } => Some((id.as_str(), (attributes, relationships))),
+            _ => None,
+        })
+        .collect();
+    let artworks = artworks(included);
 
     identifiers
         .iter()
         .filter_map(|identifier| {
-            let (attributes, relationships) = albums.get(identifier.id.as_str())?;
-            let release_type = release_type(attributes.album_type.as_deref());
-            if !query.include.contains(release_type) {
-                return None;
-            }
-            // Animated covers (`VIDEO`) are skipped.
-            let images = relationships
-                .cover_art
-                .data
-                .iter()
-                .filter_map(|artwork| artworks.get(artwork.id.as_str()))
-                .filter(|artwork| {
-                    artwork
-                        .media_type
-                        .as_deref()
-                        .is_none_or(|kind| kind == "IMAGE")
-                })
-                .flat_map(|artwork| &artwork.files)
-                .map(|file| Image {
-                    url: file.href.clone(),
-                    width: file.meta.as_ref().map(|size| size.width),
-                    height: file.meta.as_ref().map(|size| size.height),
-                })
-                .collect();
-            Some(Release {
-                id: identifier.id.clone(),
-                title: display_title(&attributes.title, attributes.version.as_deref()),
-                release_date: attributes.release_date.clone().unwrap_or_default(),
-                release_type,
-                url: share_link("album", &identifier.id),
-                images,
-                formats: formats(&attributes.media_tags),
-                // The albums relationship lists the artist's own releases.
-                by_artist: true,
-            })
+            let &(attributes, relationships) = albums.get(identifier.id.as_str())?;
+            Some(release(
+                &identifier.id,
+                attributes,
+                relationships,
+                &artworks,
+            ))
+        })
+        .filter(|release| query.include.contains(release.release_type))
+        .collect()
+}
+
+/// The artworks in `included`, by ID.
+fn artworks(included: &[Included]) -> HashMap<&str, &ArtworkAttributes> {
+    included
+        .iter()
+        .filter_map(|resource| match resource {
+            Included::Artworks { id, attributes } => Some((id.as_str(), attributes)),
+            _ => None,
         })
         .collect()
+}
+
+/// An album as a release, with the cover images among `artworks`.
+/// Animated covers (`VIDEO`) are skipped.
+fn release(
+    id: &str,
+    attributes: &AlbumAttributes,
+    relationships: &AlbumRelationships,
+    artworks: &HashMap<&str, &ArtworkAttributes>,
+) -> Release {
+    let images = relationships
+        .cover_art
+        .data
+        .iter()
+        .filter_map(|artwork| artworks.get(artwork.id.as_str()))
+        .filter(|artwork| {
+            artwork
+                .media_type
+                .as_deref()
+                .is_none_or(|kind| kind == "IMAGE")
+        })
+        .flat_map(|artwork| &artwork.files)
+        .map(|file| Image {
+            url: file.href.clone(),
+            width: file.meta.as_ref().map(|size| size.width),
+            height: file.meta.as_ref().map(|size| size.height),
+        })
+        .collect();
+    Release {
+        id: id.to_owned(),
+        title: display_title(&attributes.title, attributes.version.as_deref()),
+        release_date: attributes.release_date.clone().unwrap_or_default(),
+        release_type: release_type(attributes.album_type.as_deref()),
+        url: share_link("album", id),
+        images,
+        formats: formats(&attributes.media_tags),
+        // An artist's albums relationship lists only their own releases.
+        by_artist: true,
+    }
 }
 
 /// The absolute URL of the next page, if any.
@@ -255,6 +333,21 @@ struct Relationship {
     data: Vec<Identifier>,
     #[serde(default)]
     links: Links,
+}
+
+#[derive(Deserialize)]
+struct AlbumDocument {
+    data: AlbumResource,
+    #[serde(default)]
+    included: Vec<Included>,
+}
+
+#[derive(Deserialize)]
+struct AlbumResource {
+    id: String,
+    attributes: AlbumAttributes,
+    #[serde(default)]
+    relationships: AlbumRelationships,
 }
 
 #[derive(Deserialize)]
@@ -549,6 +642,86 @@ mod tests {
         assert_eq!(
             err.to_string(),
             "TIDAL has no artist with ID 4242 (catalog country: US)"
+        );
+    }
+
+    fn fetch_album_1003(server: &ServerGuard, country: &str) -> Result<Release> {
+        let endpoints = Endpoints {
+            token_url: format!("{}/v1/oauth2/token", server.url()),
+            api_base: format!("{}/v2", server.url()),
+        };
+        let credentials = Credentials {
+            client_id: "id".into(),
+            client_secret: "secret".into(),
+        };
+        let client = Client::new(Service::Tidal, RetryPolicy::default(), &());
+        fetch_album(&client, &endpoints, &credentials, "1003", country)
+    }
+
+    #[test]
+    fn reads_an_album_and_its_still_covers() {
+        let mut server = mockito::Server::new();
+        let mocks = [
+            server
+                .mock("POST", "/v1/oauth2/token")
+                .with_body(fixture("token.json"))
+                .create(),
+            server
+                .mock("GET", "/v2/albums/1003?countryCode=DE&include=coverArt")
+                .match_header("authorization", BEARER)
+                .match_header("accept", ACCEPT)
+                .with_body(fixture("album.json"))
+                .create(),
+        ];
+
+        let album = fetch_album_1003(&server, "DE").unwrap();
+
+        mocks.iter().for_each(Mock::assert);
+        let image = |size: u32| Image {
+            url: format!("https://resources.tidal.com/images/roundhouse/{size}x{size}.jpg"),
+            width: Some(size),
+            height: Some(size),
+        };
+        assert_eq!(
+            album,
+            Release {
+                id: "1003".to_owned(),
+                title: "Live at the Roundhouse".to_owned(),
+                release_date: "2019-11-22".to_owned(),
+                release_type: ReleaseType::Album,
+                url: "https://tidal.com/album/1003/u".to_owned(),
+                // The animated cover is skipped.
+                images: vec![image(1280), image(640), image(80)],
+                formats: Formats {
+                    lossless: true,
+                    hires: false,
+                    atmos: true
+                },
+                by_artist: true,
+            }
+        );
+    }
+
+    #[test]
+    fn reports_an_unknown_album() {
+        let mut server = mockito::Server::new();
+        server
+            .mock("POST", "/v1/oauth2/token")
+            .with_body(fixture("token.json"))
+            .create();
+        server
+            .mock("GET", "/v2/albums/1003?countryCode=US&include=coverArt")
+            .with_status(404)
+            .with_body(
+                r#"{"errors":[{"status":"404","code":"NOT_FOUND","detail":"Resource not found"}]}"#,
+            )
+            .create();
+
+        let err = fetch_album_1003(&server, "US").unwrap_err();
+
+        assert_eq!(
+            err.to_string(),
+            "TIDAL has no album with ID 1003 (catalog country: US)"
         );
     }
 

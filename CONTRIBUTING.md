@@ -95,9 +95,9 @@ cli ──▶ credentials ──▶ providers::{spotify, tidal} ──▶ albums
 | Module        | Responsibility                                                              |
 | ------------- | --------------------------------------------------------------------------- |
 | `main.rs`     | The binary: parses arguments, sets up colors and the spinner, prints errors. |
-| `app.rs`      | `run`: one invocation, from credentials to output. `Config` holds everything that differs between production and tests. |
+| `app.rs`      | `run`: one invocation, from credentials to output: an artist's albums, or one album's cover. `Config` holds everything that differs between production and tests. |
 | `cli.rs`      | The command line (clap derive).                                              |
-| `link.rs`     | Artist links → service and ID (`FromStr`, so clap validates links).          |
+| `link.rs`     | Artist and TIDAL album links → what to look up (`FromStr`, so clap validates links). |
 | `credentials.rs` | Credential lookup: environment, `./.env`, the per-user `credentials.env`. |
 | `providers/`  | One module per service, turning its API into a `catalog::Catalog`. Shared OAuth client-credentials flow in `mod.rs`. |
 | `http.rs`     | Blocking HTTP (ureq) with retries for 429/5xx and readable errors.           |

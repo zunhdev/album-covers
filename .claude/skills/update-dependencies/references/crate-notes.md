@@ -25,7 +25,7 @@ only implicitly. "Guarded by" names the tests that fail if the behavior changes;
 - Derive API: `Parser`, `ValueEnum` with `#[value(alias = ...)]`, `value_delimiter = ','`,
   `value_parser = fn`, `conflicts_with`, `default_value`, `after_help`.
 - `clap::ColorChoice` implementing `ValueEnum` (used directly for `--color`).
-- `ArtistLink` is parsed via `FromStr`; invalid links must stay usage errors (exit code 2).
+- `Link` is parsed via `FromStr`; invalid links must stay usage errors (exit code 2).
 - Guarded by: `cli::tests` (incl. `Cli::command().debug_assert()`), `tests/cli.rs`
   (help text fragments, exit codes, messages). Help wording changes are cosmetic, but make
   sure the README's options table still matches `covers --help`.

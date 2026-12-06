@@ -285,3 +285,96 @@ fn rejected_credentials_quote_the_services_explanation() {
          Check SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET."
     );
 }
+
+const TIDAL_ALBUM_LINK: &str = "https://tidal.com/album/1003/u";
+const TIDAL_ALBUM: &str = "/tidal/v2/albums/1003?countryCode=US&include=coverArt";
+
+fn mock_tidal_album(server: &mut ServerGuard, album: &str) -> Vec<Mock> {
+    vec![
+        server
+            .mock("POST", "/tidal/token")
+            .with_body(fixture("tidal/token.json", server))
+            .create(),
+        server.mock("GET", TIDAL_ALBUM).with_body(album).create(),
+    ]
+}
+
+#[test]
+fn an_album_link_prints_just_the_largest_cover() {
+    let mut server = mockito::Server::new();
+    let album = fixture("tidal/album.json", &server);
+    let mocks = mock_tidal_album(&mut server, &album);
+
+    let output = covers(&server, &[TIDAL_ALBUM_LINK]).unwrap();
+
+    mocks.iter().for_each(Mock::assert);
+    assert_eq!(
+        output.stdout,
+        "https://resources.tidal.com/images/roundhouse/1280x1280.jpg\n"
+    );
+    assert_eq!(output.stderr, "");
+    assert_eq!(output.events, ["start TIDAL", "finish"]);
+}
+
+#[test]
+fn an_album_link_with_json_describes_the_album() {
+    let mut server = mockito::Server::new();
+    let album = fixture("tidal/album.json", &server);
+    let _mocks = mock_tidal_album(&mut server, &album);
+
+    let output = covers(&server, &["--json", TIDAL_ALBUM_LINK]).unwrap();
+
+    assert_eq!(output.stderr, "");
+    let document: serde_json::Value = serde_json::from_str(&output.stdout).unwrap();
+    assert_eq!(
+        document,
+        serde_json::json!({
+            "provider": "tidal",
+            "country": "US",
+            "album": {
+                "title": "Live at the Roundhouse",
+                "release_date": "2019-11-22",
+                "category": "live_album",
+                "badges": ["lossless", "atmos"],
+                "url": "https://tidal.com/album/1003/u",
+                "cover": {
+                    "url": "https://resources.tidal.com/images/roundhouse/1280x1280.jpg",
+                    "width": 1280,
+                    "height": 1280
+                }
+            }
+        })
+    );
+}
+
+#[test]
+fn an_album_without_a_still_cover_is_an_error() {
+    let mut server = mockito::Server::new();
+    // Only an animated cover.
+    let album = r#"{
+        "data": {
+            "id": "1003",
+            "type": "albums",
+            "attributes": { "title": "Live at the Roundhouse", "albumType": "ALBUM" },
+            "relationships": { "coverArt": { "data": [ { "id": "video", "type": "artworks" } ] } }
+        },
+        "included": [
+            {
+                "id": "video",
+                "type": "artworks",
+                "attributes": {
+                    "mediaType": "VIDEO",
+                    "files": [ { "href": "https://resources.tidal.com/videos/x/1280x1280.mp4" } ]
+                }
+            }
+        ]
+    }"#;
+    let _mocks = mock_tidal_album(&mut server, album);
+
+    let err = covers(&server, &[TIDAL_ALBUM_LINK]).err().unwrap();
+
+    assert_eq!(
+        err.to_string(),
+        "TIDAL has no cover art for the album with ID 1003"
+    );
+}

@@ -50,6 +50,18 @@ pub enum Error {
         country: String,
     },
 
+    /// The album doesn't exist in the requested country's catalog.
+    #[error("{service} has no album with ID {id} (catalog country: {country})")]
+    AlbumNotFound {
+        service: Service,
+        id: String,
+        country: String,
+    },
+
+    /// The album exists, but the service has no still cover image for it.
+    #[error("{service} has no cover art for the album with ID {id}")]
+    NoCoverArt { service: Service, id: String },
+
     /// HTTP 429 that did not clear in time.
     #[error(
         "{service} rate limit reached while {context}; try again {}",

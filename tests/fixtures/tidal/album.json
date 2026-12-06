@@ -1,0 +1,58 @@
+{
+  "data": {
+    "id": "1003",
+    "type": "albums",
+    "attributes": {
+      "title": "Live at the Roundhouse",
+      "barcodeId": "0000000000000",
+      "numberOfVolumes": 1,
+      "numberOfItems": 16,
+      "duration": "PT1H12M5S",
+      "explicit": false,
+      "releaseDate": "2019-11-22",
+      "accessType": "PUBLIC",
+      "availability": ["STREAM", "DJ"],
+      "mediaTags": ["LOSSLESS", "DOLBY_ATMOS"],
+      "externalLinks": [
+        { "href": "https://tidal.com/browse/album/1003", "meta": { "type": "TIDAL_SHARING" } }
+      ],
+      "type": "ALBUM",
+      "albumType": "ALBUM"
+    },
+    "relationships": {
+      "coverArt": {
+        "data": [
+          { "id": "art1003video", "type": "artworks" },
+          { "id": "art1003", "type": "artworks" }
+        ],
+        "links": { "self": "/albums/1003/relationships/coverArt?countryCode=US" }
+      }
+    }
+  },
+  "links": { "self": "/albums/1003?include=coverArt&countryCode=US" },
+  "included": [
+    {
+      "id": "art1003video",
+      "type": "artworks",
+      "attributes": {
+        "mediaType": "VIDEO",
+        "files": [
+          { "href": "https://resources.tidal.com/videos/roundhouse/1280x1280.mp4", "type": "video/mp4", "meta": { "width": 1280, "height": 1280 } }
+        ]
+      }
+    },
+    {
+      "id": "art1003",
+      "type": "artworks",
+      "attributes": {
+        "mediaType": "IMAGE",
+        "files": [
+          { "href": "https://resources.tidal.com/images/roundhouse/1280x1280.jpg", "type": "image/jpeg", "meta": { "width": 1280, "height": 1280 } },
+          { "href": "https://resources.tidal.com/images/roundhouse/640x640.jpg", "type": "image/jpeg", "meta": { "width": 640, "height": 640 } },
+          { "href": "https://resources.tidal.com/images/roundhouse/80x80.jpg", "type": "image/jpeg", "meta": { "width": 80, "height": 80 } }
+        ],
+        "visualMetadata": { "selectedPaletteColor": "#382519", "status": "OK" }
+      }
+    }
+  ]
+}
